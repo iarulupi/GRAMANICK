@@ -45,3 +45,6 @@
 .gn-free-editor .gn-free-without-picto .gn-free-restore-picto:hover{opacity:1}
 @media print{.gn-free-remove-picto,.gn-free-restore-picto{display:none!important}}
 .gn-free-locked .gn-free-remove-picto,.gn-free-locked .gn-free-restore-picto{display:none!important}
+
+/* EXP 06: elevar solo el símbolo de pronombre en escritura libre. */
+.gn-free-editor .gn-free-symbol img[alt="Símbolo de pronombre"]{position:relative;top:-8px}

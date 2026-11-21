@@ -319,3 +319,6 @@
 .ge-teacher-panel .ge-group-teacher>.ge-edit-token{border-color:transparent;box-shadow:none;background:transparent}
 .ge-teacher-panel .ge-group-teacher>.ge-edit-token:not(:last-child){border-right:1px dashed #c8b9d4;border-radius:0}
 .ge-group-info{display:none!important}
+
+/* EXP 06: ocultar botones de agrupación en RESPUESTA CORRECTA OFF. */
+.ge-group-bar[hidden]{display:none!important}

@@ -93,11 +93,22 @@
   <div class="editor-texto-wrap">
     <textarea id="texto" placeholder="Un cafecito y a seguir ♡..."></textarea>
     <div id="gnEditorVisual" class="gn-editor-visual" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Un cafecito y a seguir ♡..." hidden></div>
+    <div id="gnUnirEditorContenedor" class="gn-unir-editor-contenedor" hidden></div>
+    <div id="gnConjuntosEditorContenedor" hidden></div>
+      <div id="gnRectaEditorContenedor" class="gn-recta-editor-contenedor" hidden></div>
     <div class="herramientas-texto">
-      <button type="button" class="btn-insertar-renglon" title="Insertar renglón" aria-label="Insertar renglón" onclick="insertarRenglonEnTexto()">Insertar renglón</button>
-      <button type="button" class="btn-agregar-foto" title="Agregar foto" aria-label="Agregar foto" onclick="abrirSelectorFoto()">Agregar foto</button>
-      <button type="button" id="btnInsertarCuadroImagen" class="btn-agregar-foto" title="Insertar cuadro de imagen" aria-label="Insertar cuadro de imagen" onmousedown="event.preventDefault()" onclick="insertarCuadroImagen()">Insertar cuadro de imagen</button>
-      <button type="button" class="btn-agregar-foto" onmousedown="event.preventDefault()" onclick="insertarTablaGN()">Insertar tabla</button>
+      <details class="gn-funciones-menu" id="gnFuncionesMenu">
+        <summary class="btn-agregar-foto" aria-label="Desplegar funciones">FUNCIONES</summary>
+        <div class="gn-funciones-opciones">
+          <button type="button" class="btn-insertar-renglon" onclick="insertarRenglonEnTexto();this.closest('details').open=false">Insertar renglón</button>
+          <button type="button" class="btn-agregar-foto" onclick="abrirSelectorFoto();this.closest('details').open=false">Agregar imagen</button>
+          <button type="button" id="btnInsertarCuadroImagen" class="btn-agregar-foto" onmousedown="event.preventDefault()" onclick="insertarCuadroImagen();this.closest('details').open=false">Insertar cuadro de imagen</button>
+          <button type="button" class="btn-agregar-foto" onmousedown="event.preventDefault()" onclick="insertarTablaGN();this.closest('details').open=false">Insertar tabla</button>
+          <button type="button" class="btn-agregar-foto" onclick="gnInsertarUnirFlechas();this.closest('details').open=false">Unir con flechas</button>
+          <button type="button" class="btn-agregar-foto" onclick="gnInsertarRectaNumerica();this.closest('details').open=false">Recta numérica</button>
+          <button type="button" class="btn-agregar-foto" onclick="gnInsertarConjuntos();this.closest('details').open=false">Formar conjuntos</button>
+        </div>
+      </details>
       <input id="inputFotoActividad" type="file" accept="image/*" hidden onchange="cargarFotoActividad(event)">
     </div>
   </div>
@@ -260,12 +271,25 @@
 </script>
 <script src="js/imagen-cuadros-docente.js?v=1.1"></script>
 <script src="js/estudiantes-profesor.js?v=1.1"></script>
+<script src="js/gn-unir-flechas.js?v=exp01"></script>
+<script src="js/gn-recta-numerica.js?v=exp02"></script>
+<script src="js/gn-formar-conjuntos.js?v=exp03"></script>
 <script src="js/tabla-editor-visual.js?v=2"></script>
 <script src="js/tabla-ajuste-texto-pantalla.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="js/gn-cuentas.js?v=exp3"></script>
 <script src="js/gn-biblioteca.js?v=exp2"></script>
 <script src="js/gn-enlaces-docente.js?v=exp1"></script>
+<script>
+/* EXP 02: mover FUNCIONES arriba del cuadro al insertar una actividad especial. */
+document.addEventListener('DOMContentLoaded',function(){
+  const editor=document.querySelector('.editor-texto-wrap');
+  const hosts=[document.getElementById('gnUnirEditorContenedor'),document.getElementById('gnRectaEditorContenedor'),document.getElementById('gnConjuntosEditorContenedor')].filter(Boolean);
+  if(!editor||!hosts.length)return;
+  const actualizar=()=>{const activo=hosts.some(h=>h.querySelector('.gn-unir-editor-bloque,.gn-recta-editor-bloque,.gn-conj-editor'));editor.classList.toggle('gn-modo-funcion',activo);};
+  hosts.forEach(h=>new MutationObserver(actualizar).observe(h,{childList:true}));actualizar();
+});
+</script>
 </body>
 </html>    <script src="js/arasaac.js?v=5.6"></script>
 

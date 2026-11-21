@@ -1118,6 +1118,12 @@ function obtenerEstiloPalabraCompuesta(
     const aliasExacto =
         alias ? normalizarTextoExacto(alias) : "";
 
+    // Excepción contextual: ENTRE en el nombre propio ENTRE RÍOS es negro.
+    // No cambia la preposición «entre» en ningún otro contexto.
+    if (exacta === "entre" && normalizarTextoExacto(siguiente) === "ríos") {
+        return { color: "black", negrita: false };
+    }
+
     const esVerbo = !!obtenerRaizVerbal(limpia);
 
     if (esVerbo) {
@@ -2776,8 +2782,42 @@ function cargarFotoActividad(evento) {
 
 // V1.8: si el marcador se borró del editor, su foto ya no debe persistir
 // en el resultado anterior. No eliminar las fotos que siguen referenciadas.
+// Restablecer el estado previo a CREAR cuando el resultado queda vacío.
+// Se controla el contenido real del resultado, no solamente el texto del editor:
+// mientras la docente escribe sin generar, no deben mostrarse las acciones.
+function gnSincronizarAccionesResultado() {
+    const resultado = document.getElementById('resultado');
+    const acciones = document.querySelector('.acciones-exportar-fijas');
+    if (!resultado || !acciones) return;
+    const hayActividad = resultado.children.length > 0;
+    acciones.style.display = hayActividad ? '' : 'none';
+    if (!hayActividad) {
+        const panel = document.querySelector('.ge-teacher-panel');
+        if (panel) panel.hidden = true;
+    }
+}
+function gnIniciarSincronizacionAccionesResultado() {
+    const resultado = document.getElementById('resultado');
+    if (!resultado) return;
+    const observer = new MutationObserver(gnSincronizarAccionesResultado);
+    observer.observe(resultado, { childList: true });
+    gnSincronizarAccionesResultado();
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', gnIniciarSincronizacionAccionesResultado);
+} else {
+    gnIniciarSincronizacionAccionesResultado();
+}
+
 function sincronizarFotosConTexto() {
     const texto = document.getElementById('texto')?.value || '';
+    // Cuando se vacía por completo el editor, no dejar el resultado anterior
+    // visible. No modificar el resultado mientras aún exista contenido.
+    if (!texto.trim()) {
+        const resultado = document.getElementById('resultado');
+        if (resultado) resultado.replaceChildren();
+        gnSincronizarAccionesResultado();
+    }
     const ids = new Set([...texto.matchAll(/\[\[FOTO_(\d+)\]\]/g)].map(m => Number(m[1])));
     document.querySelectorAll('#resultado .foto-actividad-resultado[data-foto-id]').forEach(foto => {
         if (!ids.has(Number(foto.dataset.fotoId))) {
@@ -2917,6 +2957,9 @@ function mostrarPictos() {
 
     resultado.innerHTML = "";
 
+    // No generar una línea vacía al pulsar CREAR sin texto.
+    if (!texto.trim()) return;
+
     texto
         .split("\n")
         .forEach((linea, indiceLinea) => {
@@ -2926,6 +2969,22 @@ function mostrarPictos() {
 
             contenedorLinea.className =
                 "contenedor-linea";
+
+            // UNIR CON FLECHAS: bloque independiente, sin línea central en CREAR.
+            const marcaUnir = linea.trim().match(/^\[\[UNIR_FLECHAS_(\d+)\]\]$/);
+            if (marcaUnir && window.gnCrearBloqueUnir) {
+                const bloque = window.gnCrearBloqueUnir(Number(marcaUnir[1]));
+                if (bloque) resultado.appendChild(bloque);
+                return;
+            }
+
+            // RECTA NUMÉRICA: marcador en el texto, visualización independiente.
+            const marcaRecta = linea.trim().match(/^\[\[RECTA_NUMERICA_(\d+)\]\]$/);
+            if (marcaRecta && window.gnCrearBloqueRecta) {
+                const bloque = window.gnCrearBloqueRecta(Number(marcaRecta[1]));
+                if (bloque) resultado.appendChild(bloque);
+                return;
+            }
 
             // V5.14.5: varias fotos independientes, cada una en su posición.
             const marcasFoto = [...linea.matchAll(PATRON_FOTO)];
@@ -3649,6 +3708,10 @@ function mostrarPictos() {
                     )
                 ) {
 
+                    const esEntreRios =
+                        palabraExacta === "entre" &&
+                        palabraSiguienteExacta === "ríos";
+
                     const palabraA =
                         palabraExacta === "a" ||
                         palabraAlias === "a";
@@ -3693,7 +3756,10 @@ function mostrarPictos() {
 
                     if (mostrarColores) {
 
-                        if (esFraseVerbal) {
+                        if (esEntreRios) {
+                            filaTexto.style.color = "black";
+                            filaTexto.style.fontWeight = "normal";
+                        } else if (esFraseVerbal) {
 
                             filaTexto.style.color =
                                 "red";
