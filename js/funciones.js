@@ -2789,7 +2789,12 @@ function gnSincronizarAccionesResultado() {
     const resultado = document.getElementById('resultado');
     const acciones = document.querySelector('.acciones-exportar-fijas');
     if (!resultado || !acciones) return;
+    // Los controles de exportación solo corresponden a un resultado generado.
+    // El atributo hidden y la clase CSS evitan que otras reglas de display
+    // vuelvan a mostrarlos después de vaciar el editor.
     const hayActividad = resultado.children.length > 0;
+    acciones.hidden = !hayActividad;
+    acciones.classList.toggle('gn-sin-actividad', !hayActividad);
     acciones.style.display = hayActividad ? '' : 'none';
     if (!hayActividad) {
         const panel = document.querySelector('.ge-teacher-panel');
@@ -2814,8 +2819,23 @@ function sincronizarFotosConTexto() {
     // Cuando se vacía por completo el editor, no dejar el resultado anterior
     // visible. No modificar el resultado mientras aún exista contenido.
     if (!texto.trim()) {
+        // ETAPA 2A: un vaciado completo marca el comienzo de otra actividad.
+        // Descartar asociaciones por posición antes de que se escriba el nuevo texto.
+        // No se ejecuta al corregir palabras, tildes ni puntuación con texto presente.
+        pictosManualesPorOcurrencia.clear();
+        gruposPictosManuales.clear();
+        cerrarBuscadorPictoManual();
         const resultado = document.getElementById('resultado');
         if (resultado) resultado.replaceChildren();
+        // Vaciado total: quitar los editores especiales visibles de la actividad anterior.
+        // No se ejecuta al corregir una palabra, coma o tilde.
+        ['gnUnirEditorContenedor', 'gnConjuntosEditorContenedor', 'gnRectaEditorContenedor'].forEach(id => {
+            const host = document.getElementById(id);
+            if (host) { host.replaceChildren(); host.hidden = true; }
+        });
+        const visual = document.getElementById('gnEditorVisual');
+        if (visual) visual.replaceChildren();
+        if (typeof seleccionMultipleActiva !== 'undefined' && seleccionMultipleActiva) toggleSeleccionMultiple();
         gnSincronizarAccionesResultado();
     }
     const ids = new Set([...texto.matchAll(/\[\[FOTO_(\d+)\]\]/g)].map(m => Number(m[1])));
@@ -2935,14 +2955,187 @@ function crearFotoActividadEnResultado(id) {
 
 // ==================== MOSTRAR PICTOS ====================
 
-// V5.13.3: CREAR una oración nueva debe empezar sin pictos manuales de la
-// creación anterior. Los re-renderizados internos (Pictogramas/Símbolos/Color)
-// siguen usando mostrarPictos() directamente, por eso conservan las elecciones.
+// ETAPA 2A (experimental): conservar las fichas existentes al volver a CREAR.
+// La coincidencia se calcula por secuencia de palabras, no por índice fijo:
+// insertar una palabra al principio no desplaza los pictogramas manuales.
+function gnClaveFichaEtapa2A(ficha) {
+    const texto = ficha.querySelector(".fila-texto")?.textContent || "";
+    return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLocaleUpperCase("es").replace(/[.,;:!?¿¡]+/g, "").trim().replace(/\s+/g, " ");
+}
+
+function gnEmparejarFichasEtapa2A(anteriores, nuevas) {
+    const a = anteriores.map(gnClaveFichaEtapa2A);
+    const b = nuevas.map(gnClaveFichaEtapa2A);
+    // Limitar la matriz para actividades enormes; en ese caso no trasplantar.
+    if (a.length * b.length > 250000) return [];
+    const dp = Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+    for(let i=a.length-1;i>=0;i--) for(let j=b.length-1;j>=0;j--)
+        dp[i][j] = a[i] && a[i] === b[j] ? 1+dp[i+1][j+1] : Math.max(dp[i+1][j],dp[i][j+1]);
+    const pares=[];
+    let i=0,j=0;
+    while(i<a.length && j<b.length) {
+        if(a[i] && a[i]===b[j]) {pares.push([i,j]);i++;j++;}
+        else if(dp[i+1][j]>=dp[i][j+1]) i++;
+        else j++;
+    }
+    return pares;
+}
+
+
+// ETAPA 2B: restauración conservadora de estructura y formato.
+// Solo se reutilizan elementos que siguen presentes; nunca se trasplantan
+// a una actividad distinta por compartir una posición en pantalla.
+function gnGuardarEstructura2B(resultado) {
+    const lineas = [...resultado.querySelectorAll(".contenedor-linea")];
+    const fichas = [...resultado.querySelectorAll(".palabra:not(.ge-mini-palabra)")];
+    // Guardar la línea original ANTES de trasplantar fichas en la etapa 2A.
+    const lineaOriginalPorFicha = new Map(fichas.map(f => [f, f.closest(".contenedor-linea")]));
+    const especiales = [...resultado.children].filter(el =>
+        el.matches(".gn-unir-resultado,.gn-conj-resultado,.gn-recta-resultado,.foto-actividad-resultado,.contenedor-renglon-escritura"));
+    const clavesEspeciales = especiales.map(el => {
+        if (el.matches(".gn-unir-resultado")) return "unir";
+        if (el.matches(".gn-conj-resultado")) return "conjuntos";
+        if (el.matches(".gn-recta-resultado")) return "recta";
+        if (el.matches(".contenedor-renglon-escritura")) return "renglon";
+        return "foto:" + (el.dataset.fotoId || el.querySelector("img")?.src || "");
+    });
+    return {lineas, fichas, lineaOriginalPorFicha, palabrasPorLinea: new Map(lineas.map(l=>[l,[...l.querySelectorAll(":scope > .palabra:not(.ge-mini-palabra)")]])), especiales, clavesEspeciales};
+}
+function gnRestaurarEstructura2B(antes, resultado, pares) {
+    const nuevasFichas = [...resultado.querySelectorAll(".palabra:not(.ge-mini-palabra)")];
+    const votos = new Map();
+    for (const [i,j] of pares) {
+        const viejaLinea=antes.lineaOriginalPorFicha.get(antes.fichas[i]);
+        const nuevaLinea=nuevasFichas[j]?.closest(".contenedor-linea");
+        if (!viejaLinea || !nuevaLinea) continue;
+        const key=antes.lineas.indexOf(viejaLinea);
+        if (key<0) continue;
+        if (!votos.has(nuevaLinea)) votos.set(nuevaLinea,new Map());
+        const cuenta=votos.get(nuevaLinea);
+        cuenta.set(key,(cuenta.get(key)||0)+1);
+    }
+    const usados=new Set();
+    for (const [nuevaLinea, cuenta] of votos) {
+        const opciones=[...cuenta].sort((a,b)=>b[1]-a[1]);
+        const elegido=opciones.find(([idx])=>!usados.has(idx));
+        if (!elegido) continue;
+        const [idx, cantidad]=elegido;
+        const viejaLinea=antes.lineas[idx];
+        const totalViejas=viejaLinea.querySelectorAll(":scope > .palabra:not(.ge-mini-palabra)").length;
+        const totalNuevas=nuevaLinea.querySelectorAll(":scope > .palabra:not(.ge-mini-palabra)").length;
+        // Evitar copiar formato a otra línea que solo coincide por una palabra suelta.
+        if (cantidad < Math.max(1,Math.ceil(Math.min(totalViejas,totalNuevas)/2))) continue;
+        usados.add(idx);
+        if (viejaLinea.dataset.alineacionManual) {
+            nuevaLinea.dataset.alineacionManual=viejaLinea.dataset.alineacionManual;
+            nuevaLinea.style.justifyContent=viejaLinea.dataset.alineacionManual;
+            nuevaLinea.style.width="100%";
+        }
+        // Los cuadros y mini renglones no son fichas de texto: conservar
+        // el nodo editado solo cuando existe el mismo marcador en la misma línea.
+        for (const selector of [":scope > .ge-image-slot",":scope > .ge-mini-palabra"]) {
+            const viejos=[...viejaLinea.querySelectorAll(selector)];
+            const nuevos=[...nuevaLinea.querySelectorAll(selector)];
+            if (viejos.length===nuevos.length) nuevos.forEach((n,i)=>{
+                const v=viejos[i];
+                if (selector.includes("image-slot") && v.dataset.size!==n.dataset.size) return;
+                n.replaceWith(v);
+            });
+        }
+        // Renglones manuales: reubicar sus extremos usando las fichas
+        // conservadas, en vez de reutilizar índices que pudieron desplazarse.
+        const oldWords=antes.palabrasPorLinea.get(viejaLinea)||[];
+        const newWords=[...nuevaLinea.querySelectorAll(":scope > .palabra:not(.ge-mini-palabra)")];
+        for(const r of viejaLinea.querySelectorAll(":scope > .renglon-manual")) {
+            const start=oldWords[Number(r.dataset.desde)], end=oldWords[Number(r.dataset.hasta)];
+            const a=newWords.indexOf(start), b=newWords.indexOf(end);
+            if(a<0||b<0||a>b) continue;
+            r.dataset.desde=String(a);r.dataset.hasta=String(b);
+            nuevaLinea.appendChild(r);
+        }
+    }
+    // Fotos sueltas y actividades especiales: sus configuraciones siguen en
+    // sus módulos. Mantener el resultado existente solo si el mismo tipo
+    // continúa presente, sin inventar asociaciones con otras actividades.
+    const nuevosEspeciales=[...resultado.children].filter(el =>
+        el.matches(".gn-unir-resultado,.gn-conj-resultado,.gn-recta-resultado,.foto-actividad-resultado,.contenedor-renglon-escritura"));
+    const usadosEspeciales=new Set();
+    for(let i=0;i<antes.especiales.length;i++){
+        const clave=antes.clavesEspeciales[i];
+        const candidato=nuevosEspeciales.find(el=>!usadosEspeciales.has(el) && (
+            clave==="unir" ? el.matches(".gn-unir-resultado") :
+            clave==="conjuntos" ? el.matches(".gn-conj-resultado") :
+            clave==="recta" ? el.matches(".gn-recta-resultado") :
+            clave==="renglon" ? el.matches(".contenedor-renglon-escritura") :
+            el.matches(".foto-actividad-resultado") && ("foto:"+(el.dataset.fotoId||el.querySelector("img")?.src||""))===clave
+        ));
+        if(!candidato) continue;
+        usadosEspeciales.add(candidato);
+        // No reemplazar los bloques interactivos: su render debe reflejar
+        // la configuración más reciente del editor correspondiente.
+        if(clave.startsWith("foto:") || clave==="renglon") candidato.replaceWith(antes.especiales[i]);
+    }
+    requestAnimationFrame(actualizarTodosLosRenglones);
+    // El subrayado se actualiza al finalizar el ajuste de escala en
+    // mostrarPictos, no antes de que termine ese proceso.
+}
+
 function crearNuevoResultado() {
+    const resultado = document.getElementById("resultado");
+    const estructuraAnterior2B = gnGuardarEstructura2B(resultado);
+    const anteriores = estructuraAnterior2B.fichas;
+    // Capturar las fichas reales antes de que mostrarPictos vacíe el resultado.
+    // IMPORTANTE: no pintar manuales por índice antiguo en fichas NUEVAS.
+    // Solo se restauran en palabras realmente emparejadas por la etapa 2A.
+    const manualesPrevios2B = new Map(pictosManualesPorOcurrencia);
     pictosManualesPorOcurrencia.clear();
-    gruposPictosManuales.clear();
-    cerrarBuscadorPictoManual();
     mostrarPictos();
+    const nuevas = Array.from(resultado.querySelectorAll(".palabra:not(.ge-mini-palabra)"));
+    if (!anteriores.length || !nuevas.length) {
+        if (!nuevas.length) { pictosManualesPorOcurrencia.clear(); gruposPictosManuales.clear(); }
+        cerrarBuscadorPictoManual();
+        return;
+    }
+    const pares = gnEmparejarFichasEtapa2A(anteriores,nuevas);
+    const cambioClaves = new Map();
+    const nuevosManuales = new Map();
+    const nuevosAmbiguos = {};
+    for(const [i,j] of pares) {
+        const vieja=anteriores[i], nueva=nuevas[j];
+        const claveVieja=clavePictoManualDePalabra(vieja);
+        const claveNueva=clavePictoManualDePalabra(nueva);
+        if(claveVieja && claveNueva) {
+            cambioClaves.set(claveVieja,claveNueva);
+            if(manualesPrevios2B.has(claveVieja))
+                nuevosManuales.set(claveNueva,manualesPrevios2B.get(claveVieja));
+        }
+        // Una puntuación o tilde corregida debe verse en pantalla, sin
+        // sustituir el resto de la ficha editada por la docente.
+        const textoViejo=vieja.querySelector(".fila-texto");
+        const textoNuevo=nueva.querySelector(".fila-texto");
+        if(textoViejo && textoNuevo && textoViejo.textContent!==textoNuevo.textContent) {
+            const spansViejos=textoViejo.querySelectorAll(":scope > span");
+            const spansNuevos=textoNuevo.querySelectorAll(":scope > span");
+            if(spansViejos.length===1 && spansNuevos.length===1)
+                spansViejos[0].textContent=spansNuevos[0].textContent;
+        }
+        vieja.dataset.lineaIndice=nueva.dataset.lineaIndice;
+        vieja.dataset.tokenIndice=nueva.dataset.tokenIndice;
+        nueva.replaceWith(vieja);
+    }
+    // Reindexar las elecciones manuales y sus grupos para futuros renders.
+    pictosManualesPorOcurrencia.clear();
+    for(const [clave,manual] of nuevosManuales) pictosManualesPorOcurrencia.set(clave,manual);
+    const gruposNuevos=[];
+    for(const grupo of gruposPictosManuales.values()) {
+        const claves=grupo.claves.map(c=>cambioClaves.get(c));
+        if(claves.every(Boolean)) gruposNuevos.push({claves,url:grupo.url,concepto:grupo.concepto});
+    }
+    gruposPictosManuales.clear();
+    for(const grupo of gruposNuevos) gruposPictosManuales.set(grupo.claves[0],grupo);
+    gnRestaurarEstructura2B(estructuraAnterior2B, resultado, pares);
+    cerrarBuscadorPictoManual();
 }
 
 function mostrarPictos() {
@@ -2974,6 +3167,14 @@ function mostrarPictos() {
             const marcaUnir = linea.trim().match(/^\[\[UNIR_FLECHAS_(\d+)\]\]$/);
             if (marcaUnir && window.gnCrearBloqueUnir) {
                 const bloque = window.gnCrearBloqueUnir(Number(marcaUnir[1]));
+                if (bloque) resultado.appendChild(bloque);
+                return;
+            }
+
+            // FORMAR CONJUNTOS: convertir el marcador en la actividad visual.
+            const marcaConjuntos = linea.trim().match(/^\[\[FORMAR_CONJUNTOS_(\d+)\]\]$/);
+            if (marcaConjuntos && window.gnCrearBloqueConjuntos) {
+                const bloque = window.gnCrearBloqueConjuntos(Number(marcaConjuntos[1]));
                 if (bloque) resultado.appendChild(bloque);
                 return;
             }
@@ -4117,7 +4318,13 @@ function mostrarPictos() {
             }
         });
 
-        requestAnimationFrame(actualizarTodosLosRenglones);
+        requestAnimationFrame(() => {
+            actualizarTodosLosRenglones();
+            // ETAPA 2B: medir el subrayado DESPUÉS del ajuste final de escala
+            // de las líneas. Antes se calculaba durante la restauración, cuando
+            // mostrarPictos todavía tenía pendiente este ajuste.
+            actualizarSubrayadoContinuo();
+        });
 
     });
 }

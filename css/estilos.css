@@ -2213,3 +2213,30 @@ body.exportando-gramanick #resultado .ge-image-selected-teacher{outline:none!imp
 .gn-conj-respuestas input[type=text],.gn-conj-respuestas select{font:800 16px Nunito,sans-serif;min-height:38px;border:1px solid #b9a2d0;border-radius:9px;padding:7px 10px;background:white;color:#252033}
 .gn-conj-respuestas input[type=checkbox]{width:19px;height:19px;accent-color:#8e69c4}
 .gn-conj-respuesta-toggle{display:inline-flex;align-items:center;gap:9px;font:800 15px Nunito,sans-serif}
+
+/* ETAPA 1 — FUNCIONES siempre por encima de los controles de edición. */
+.editor-texto-wrap { position:relative; z-index: 10; }
+.editor-texto-wrap .herramientas-texto { z-index: 100 !important; }
+.editor-texto-wrap .gn-funciones-menu[open] { z-index: 110 !important; }
+.editor-texto-wrap .gn-funciones-opciones { z-index: 120 !important; }
+.controles-edicion-lateral { position:relative; z-index: 1; }
+
+/* ETAPA 1: ocultar exportaciones cuando el resultado está vacío. */
+.acciones-exportar-fijas[hidden],
+.acciones-exportar-fijas.gn-sin-actividad { display: none !important; }
+
+/* ETAPA 3: destino NINGUNO solo para clasificar, fuera de los círculos */
+.gn-conj-resultado .gn-conj-ninguno{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;min-height:92px;padding:14px;margin:12px auto;border:3px dashed #8e69c4;border-radius:14px;max-width:640px;background:#f9f5ff;cursor:pointer;box-sizing:border-box}
+.gn-conj-resultado .gn-conj-ninguno>strong{width:100%;text-align:center;font-size:18px;color:#624394}
+.gn-conj-resultado .gn-conj-ninguno .gn-conj-tile img{max-width:78px;max-height:78px}
+
+/* ETAPA 3: fichas de clasificar consumidas no deben verse en el banco */
+.gn-conj-resultado .gn-conj-bank .gn-conj-tile[hidden]{display:none!important}
+
+/* ETAPA 4: corrección docente de fotografías con respuesta automática OFF */
+.gn-conj-manual-review{margin:12px auto;padding:12px;border:2px solid #b8a0d4;border-radius:12px;max-width:650px;background:#faf7ff}
+.gn-conj-manual-row{display:flex;align-items:center;gap:12px;padding:8px;border-bottom:1px solid #ddd}
+.gn-conj-manual-row .gn-conj-tile{max-width:85px}
+.gn-conj-manual-row button{font-size:22px;min-width:42px;cursor:pointer}
+.gn-conj-manual-row button[aria-pressed="true"]{outline:3px solid #7655a6}
+.gn-conj-manual-status{font-weight:bold}
